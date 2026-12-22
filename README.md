@@ -20,3 +20,7 @@ matlab -batch "addpath('tests'); runSkillTests"
 ```
 
 `tGeneratedArtifacts` and `tGeneratedData` also need Embedded Coder.
+
+## License
+
+[MIT](LICENSE)
