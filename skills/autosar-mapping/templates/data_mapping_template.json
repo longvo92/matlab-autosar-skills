@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "swAddrMethods": [
+    {"path": "/Company/SwAddrMethods/CODE_FAST", "sectionType": "Code"},
+    {"path": "/Company/SwAddrMethods/CALIB", "sectionType": "Calprm"}
+  ],
+  "runnables": [
+    {"functionName": "Periodic", "name": "Data_10ms", "periodMs": 10, "swAddrMethod": "CODE_FAST", "internalDataSwAddrMethod": "VAR"}
+  ],
+  "functionCalls": [
+    {"functionName": "ReadCfg", "role": "client", "port": "Rp_Cfg", "interface": "/Company/Interfaces/IfCfg", "operation": "Read"}
+  ],
+  "parameters": [
+    {"parameter": "K_Gain_C", "role": "SharedParameter", "swCalibrationAccess": "ReadWrite", "swAddrMethod": "CALIB", "longName": "Controller gain"},
+    {"parameter": "K_Trim_C", "role": "PortParameter", "port": "Rp_Cal", "interface": "/Company/Interfaces/IfCal", "element": "Trim"}
+  ],
+  "measurements": [
+    {"kind": "signal", "source": "Ctrl/Gain:1", "role": "StaticMemory", "shortName": "Gain_MP", "swCalibrationAccess": "ReadOnly"},
+    {"kind": "state", "source": "Ctrl/Hold", "state": "", "role": "StaticMemory", "shortName": "Hold_MP", "swCalibrationAccess": "ReadOnly"}
+  ],
+  "dataStores": [
+    {"block": "Odo", "role": "ArTypedPerInstanceMemory", "shortName": "PimOdo", "needsNVRAMAccess": true, "restoreAtStart": true, "storeAtShutdown": true}
+  ],
+  "code": [
+    {"setting": "internalDataPackaging", "value": "PrivateStructure"}
+  ]
+}

@@ -1,0 +1,7 @@
+slprj/
+*_autosar_rtw/
+*.slxc
+*.slx.autosave
+*.asv
+autosar_mapping_backup/
+.claude/settings.local.json

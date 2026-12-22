@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "ports": [
+    {"block": "VehSpd", "direction": "in", "port": "Rp_VehSpd", "interface": "/Company/Interfaces/IfVehSpd", "element": "VehSpd", "accessMode": "ImplicitReceive"},
+    {"block": "SpdOut", "direction": "out", "port": "Pp_SpdOut", "interface": "/Company/Interfaces/IfSpdOut", "element": "SpdOut", "accessMode": "ImplicitSend"}
+  ],
+  "runnables": [
+    {"functionName": "Initialize", "name": "SpdCtrl_Init"},
+    {"functionName": "Periodic:D1", "name": "SpdCtrl_10ms", "symbol": "SpdCtrl_10ms", "periodMs": 10},
+    {"functionName": "Periodic:D2", "name": "SpdCtrl_100ms", "symbol": "SpdCtrl_100ms", "periodMs": 100}
+  ],
+  "dataTransfers": [
+    {"source": "RT_Spd", "irv": "Irv_Spd", "accessMode": "Explicit"}
+  ]
+}

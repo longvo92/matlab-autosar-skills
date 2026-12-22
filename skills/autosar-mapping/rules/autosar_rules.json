@@ -1,0 +1,33 @@
+{
+  "namingSeverity": "warning",
+  "receiverPortPattern": "^Rp_[A-Za-z0-9_]+$",
+  "senderPortPattern": "^Pp_[A-Za-z0-9_]+$",
+  "clientPortPattern": "^Rp_[A-Za-z0-9_]+$",
+  "serverPortPattern": "^Pp_[A-Za-z0-9_]+$",
+  "parameterPortPattern": "^Rp_[A-Za-z0-9_]+$",
+  "interfacePattern": "/If[A-Za-z0-9_]+$",
+  "runnablePattern": "",
+  "irvPattern": "^Irv_[A-Za-z0-9_]+$",
+  "parameterPattern": "",
+  "variablePattern": "",
+  "calibrationPattern": "_C$",
+  "measurementPattern": "_MP$",
+  "measurementRole": "StaticMemory",
+  "receiverAccessModes": ["ImplicitReceive", "ExplicitReceive", "ExplicitReceiveByVal", "QueuedExplicitReceive", "ErrorStatus", "IsUpdated"],
+  "senderAccessModes": ["ImplicitSend", "ImplicitSendByRef", "ExplicitSend", "ExplicitSendByRef", "QueuedExplicitSend"],
+  "readOnlyPackages": [],
+  "draft": {
+    "interfacePackage": "/Company/Interfaces",
+    "receiverPort": "Rp_{name}",
+    "senderPort": "Pp_{name}",
+    "clientPort": "Rp_{name}",
+    "serverPort": "Pp_{name}",
+    "interface": "If{name}",
+    "initRunnable": "{model}_Init",
+    "periodicRunnable": "{model}_{period}ms",
+    "otherRunnable": "{name}",
+    "irv": "Irv_{name}",
+    "receiverAccessMode": "ImplicitReceive",
+    "senderAccessMode": "ImplicitSend"
+  }
+}

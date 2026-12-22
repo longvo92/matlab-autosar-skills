@@ -1,0 +1,6 @@
+function i = sharedPortIssue(item, port)
+%SHAREDPORTISSUE Changing PORT would unmap ITEM, which the spec does not cover.
+    i = makeIssue('error', 'SHARED_PORT', item, ...
+        sprintf(['Changing the interface of port ''%s'' would unmap this item; ' ...
+                 'add it to the specification.'], port));
+end
