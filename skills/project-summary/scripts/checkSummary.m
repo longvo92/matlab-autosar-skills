@@ -1,22 +1,20 @@
 function result = checkSummary(root, opts)
-%CHECKSUMMARY Check the written summaries against the models.
-%   RESULT = CHECKSUMMARY(ROOT) checks every summary of the project ROOT.
+%CHECKSUMMARY Check the written summary against the models.
+%   RESULT = CHECKSUMMARY(ROOT) checks the summary file of the project ROOT.
 %   RESULT = CHECKSUMMARY(ROOT, OPTS) accepts the options of SCANPROJECT;
 %   OutputFile then receives RESULT as JSON.
 %
 %   RESULT.status is 'PASS' or 'FAIL'. RESULT.issues{k} has the fields file,
 %   code and detail. Codes:
-%     NO_SUMMARY, OUTDATED    summary is missing or older than the model
+%     NO_FILE                 the summary file is missing
+%     NO_ENTRY, OUTDATED      entry is missing or older than the model
+%     DUPLICATE_ENTRY         more than one entry for the same model
+%     ORPHAN                  entry of a model that no longer exists
 %     UNREADABLE              model file cannot be read
 %     UNSAVED, OTHER_FILE     loaded model differs from the file on disk
 %     PLACEHOLDER             template text was left in
-%     NO_CITATION             the summary cites no block at all
+%     NO_CITATION             the entry cites no block of its model
 %     BAD_SID                 a cited block does not exist
-%     PORT_NOT_COVERED        a root port is not mentioned
-%     NAME_NOT_COVERED        a name matching NamePattern is not mentioned
-%     NO_OVERVIEW             README.md of the summary folder is missing
-%     NOT_IN_OVERVIEW         README.md does not link the summary
-%     ORPHAN                  summary of a model that no longer exists
 %
 %   The check proves that cited blocks exist, not that the text is right.
 %   Models are loaded to resolve the citations, and closed again unless they
@@ -41,14 +39,14 @@ function result = checkSummary(root, opts)
     loadedBefore = loadedDiagrams();
     restore = onCleanup(@() closeNew(loadedBefore));
 
-    issues = checkOverview(scan);
+    [entries, text] = readEntries(scan.summaryFile);
+    issues = checkFile(scan, entries, text);
     for k = 1:numel(scan.models)
-        issues = [issues, checkModel(scan, scan.models{k})]; %#ok<AGROW>
+        issues = [issues, checkModel(scan.models{k}, entries)]; %#ok<AGROW>
     end
-    issues = [issues, findOrphans(scan)];
 
-    result = struct('schemaVersion', 1, 'status', 'PASS', ...
-        'summaryFolder', scan.summaryFolder, 'models', numel(scan.models), ...
+    result = struct('schemaVersion', 2, 'status', 'PASS', ...
+        'summaryFile', scan.summaryFile, 'models', numel(scan.models), ...
         'issues', {issues});
     if ~isempty(issues)
         result.status = 'FAIL';
@@ -63,60 +61,45 @@ function result = checkSummary(root, opts)
     end
 end
 
-function issues = checkOverview(scan)
-    file = fullfile(scan.summaryFolder, 'README.md');
-    if ~isfile(file)
-        issues = {issue('README.md', 'NO_OVERVIEW', '')};
+function issues = checkFile(scan, entries, text)
+    [~, name, extension] = fileparts(scan.summaryFile);
+    name = [name extension];
+    if ~isfile(scan.summaryFile)
+        issues = {issue(name, 'NO_FILE', '')};
         return
     end
-    text = fileread(file, 'Encoding', 'UTF-8');
-    issues = checkPlaceholders('README.md', text);
-    issues = [issues, checkCitations(scan, 'README.md', text)];
-    for k = 1:numel(scan.models)
-        m = scan.models{k};
-        link = strrep(m.summary, ' ', '%20');
-        if ~strcmp(m.state, 'UNREADABLE') && ~contains(text, ['(' link ')'])
-            issues{end + 1} = issue('README.md', 'NOT_IN_OVERVIEW', ...
-                link); %#ok<AGROW>
+    issues = [checkPlaceholders(name, text), checkCitations(scan, name, text)];
+    known = cellfun(@(m) m.file, scan.models, 'UniformOutput', false);
+    files = unique({entries.file});
+    for k = 1:numel(files)
+        if ~any(strcmp(files{k}, known))
+            issues{end + 1} = issue(files{k}, 'ORPHAN', ''); %#ok<AGROW>
+        end
+        if nnz(strcmp({entries.file}, files{k})) > 1
+            issues{end + 1} = issue(files{k}, 'DUPLICATE_ENTRY', ''); %#ok<AGROW>
         end
     end
 end
 
-function issues = checkModel(scan, m)
+function issues = checkModel(m, entries)
+    issues = cell(1, 0);
     switch m.state
         case 'UNREADABLE'
             issues = {issue(m.file, 'UNREADABLE', m.error)};
             return
         case 'NEW'
-            issues = {issue(m.summary, 'NO_SUMMARY', '')};
+            issues = {issue(m.file, 'NO_ENTRY', '')};
             return
-        case 'UNCHANGED'
-            issues = {};
-        otherwise
-            issues = {issue(m.summary, 'OUTDATED', m.state)};
+        case {'CHANGED', 'DEPENDENCY_CHANGED'}
+            issues = {issue(m.file, 'OUTDATED', m.state)};
     end
     if any(strcmp(m.session, {'UNSAVED', 'OTHER_FILE'}))
         issues{end + 1} = issue(m.file, m.session, '');
     end
-
-    text = fileread(fullfile(scan.summaryFolder, m.summary), ...
-        'Encoding', 'UTF-8');
-    issues = [issues, checkPlaceholders(m.summary, text), ...
-        checkCitations(scan, m.summary, text)];
-    if isempty(findSids(text))
-        issues{end + 1} = issue(m.summary, 'NO_CITATION', '');
+    entry = entries(strcmp({entries.file}, m.file));
+    if ~any(startsWith(findSids(entry(1).text), [m.name ':']))
+        issues{end + 1} = issue(m.file, 'NO_CITATION', '');
     end
-    ports = [reshape(m.inports, 1, []), reshape(m.outports, 1, [])];
-    issues = [issues, ...
-        checkMentioned(m.summary, text, ports, 'PORT_NOT_COVERED'), ...
-        checkMentioned(m.summary, text, m.names, 'NAME_NOT_COVERED')];
-end
-
-function issues = checkMentioned(file, text, names, code)
-    names = unique(names);
-    lost = names(~cellfun(@(n) contains(text, ['`' n '`']), names));
-    issues = cellfun(@(n) issue(file, code, n), reshape(lost, 1, []), ...
-        'UniformOutput', false);
 end
 
 function issues = checkPlaceholders(file, text)
@@ -157,25 +140,6 @@ function reason = checkSid(scan, sid)
         Simulink.ID.getHandle(sid);
     catch err
         reason = err.message;
-    end
-end
-
-function issues = findOrphans(scan)
-    issues = cell(1, 0);
-    [ok, folder] = fileattrib(scan.summaryFolder);
-    if ~ok
-        return
-    end
-    known = cellfun(@(m) m.summary, scan.models, 'UniformOutput', false);
-    found = dir(fullfile(folder.Name, '**', '*.md'));
-    for k = 1:numel(found)
-        full = fullfile(found(k).folder, found(k).name);
-        relative = strrep(full(numel(folder.Name) + 2:end), '\', '/');
-        front = readFrontMatter(full);
-        if ~isempty(front.model) && ~any(strcmp(relative, known))
-            issues{end + 1} = issue(relative, 'ORPHAN', ...
-                front.file); %#ok<AGROW>
-        end
     end
 end
 

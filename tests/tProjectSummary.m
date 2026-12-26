@@ -14,7 +14,7 @@ classdef tProjectSummary < matlab.unittest.TestCase
             tc.Root = buildSampleProject(info.Name);
             tc.applyFixture(matlab.unittest.fixtures.PathFixture( ...
                 {fullfile(tc.Root, 'models'), fullfile(tc.Root, 'lib')}));
-            tc.Out = fullfile(tc.Root, 'docs', 'model-summary');
+            tc.Out = fullfile(tc.Root, 'docs', 'model-summary.md');
             tc.addTeardown(@() bdclose('all'));
         end
     end
@@ -40,10 +40,6 @@ classdef tProjectSummary < matlab.unittest.TestCase
             tc.verifyEqual(mode.uses{1}.file, 'lib/CtlLib.slx');
             spd = pick(s, 'SpdCtl');
             tc.verifyEqual(spd.inports, {'SpdRef', 'SpdAct'});
-            tc.verifyEqual(spd.names, {'KiSpd_C', 'KpSpd_C', 'SpdErr_MP'});
-            tc.verifyEmpty(mode.names);
-            custom = scanProject(tc.Root, struct('NamePattern', 'Kp\w+'));
-            tc.verifyEqual(pick(custom, 'SpdCtl').names, {'KpSpd_C'});
             tc.verifyEqual(spd.description, ...
                 'Closed-loop vehicle speed controller.');
             tc.verifyEqual(states(s), {'NEW'});
@@ -52,7 +48,7 @@ classdef tProjectSummary < matlab.unittest.TestCase
         end
 
         function tracksChangesThroughDependencies(tc)
-            tc.writeSummaries();
+            tc.writeSummary();
             tc.verifyEqual(states(scanProject(tc.Root)), {'UNCHANGED'});
 
             tc.changeLibrary();
@@ -110,8 +106,8 @@ classdef tProjectSummary < matlab.unittest.TestCase
                 'UniformOutput', false)), {'OTHER_FILE', 'UNSAVED'});
         end
 
-        function acceptsGoodSummaries(tc)
-            tc.writeSummaries();
+        function acceptsGoodSummary(tc)
+            tc.writeSummary();
             load_system(fullfile(tc.Root, 'models', 'SpdCtl.slx'));
             r = checkSummary(tc.Root);
             tc.verifyEqual(r.status, 'PASS', jsonencode(r.issues));
@@ -120,53 +116,72 @@ classdef tProjectSummary < matlab.unittest.TestCase
             tc.verifyFalse(bdIsLoaded('ModeMgr'));
         end
 
-        function rejectsBadSummaries(tc)
+        function rejectsBadSummary(tc)
             r = checkSummary(tc.Root);
-            tc.verifyEqual(unique(codes(r)), {'NO_OVERVIEW', 'NO_SUMMARY'});
+            tc.verifyEqual(unique(codes(r)), {'NO_ENTRY', 'NO_FILE'});
 
-            tc.writeSummaries();
-            tc.editSummary('models/SpdCtl.slx.md', '`SpdCtl:1`', '`SpdCtl:999`');
-            tc.editSummary('models/SpdCtl.slx.md', '`KiSpd_C`', '');
-            tc.editSummary('models/ModeMgr.slx.md', '`BrkPed`', '{{port}}');
-            tc.editSummary('models/VehTop.slx.md', '`VehTop:1`', 'none');
-            tc.editSummary('README.md', '(lib/CtlLib.slx.md)', '');
-            copyfile(fullfile(tc.Out, 'models', 'SpdCtl.slx.md'), ...
-                fullfile(tc.Out, 'SpdCtl.slx.md'));
+            tc.writeSummary();
+            tc.editSummary('`SpdCtl:1`', '`SpdCtl:1` `SpdCtl:999`');
+            tc.editSummary('`ModeMgr:1`', '`ModeMgr:1` {{port}}');
+            tc.editSummary('`VehTop:1`', '`SpdCtl:1`');
+            text = fileread(tc.Out);
+            spd = pick(scanProject(tc.Root), 'SpdCtl');
+            writeFile(tc.Out, [text, entryText(spd), ...
+                strrep(entryText(spd), spd.file, 'models/Gone.slx')]);
             r = checkSummary(tc.Root);
             tc.verifyEqual(sort(codes(r)), sort({'BAD_SID', 'PLACEHOLDER', ...
-                'PORT_NOT_COVERED', 'NAME_NOT_COVERED', 'NO_CITATION', 'NOT_IN_OVERVIEW', ...
-                'ORPHAN'}), jsonencode(r.issues));
+                'NO_CITATION', 'DUPLICATE_ENTRY', 'ORPHAN'}), ...
+                jsonencode(r.issues));
 
             tc.changeLibrary();
             r = checkSummary(tc.Root);
             tc.verifyEqual(nnz(strcmp(codes(r), 'OUTDATED')), 3);
         end
+
+        function entryEndsAtNextHeading(tc)
+            tc.writeSummary();
+            tc.editSummary('See `VehTop:1`.', ...
+                sprintf('Text.\n\n## Open points\n\n- `VehTop:1`'));
+            r = checkSummary(tc.Root);
+            tc.verifyEqual(codes(r), {'NO_CITATION'}, jsonencode(r.issues));
+        end
+
+        function readsCustomFileWithCrLf(tc)
+            tc.writeSummary();
+            file = fullfile(tc.Root, 'MODELS.md');
+            writeFile(file, strrep(fileread(tc.Out), newline, sprintf('\r\n')));
+            delete(tc.Out);
+            r = checkSummary(tc.Root, struct('SummaryFile', file));
+            tc.verifyEqual(r.status, 'PASS', jsonencode(r.issues));
+        end
+
+        function templateMatchesTheParser(tc)
+            repo = fileparts(fileparts(mfilename('fullpath')));
+            text = fileread(fullfile(repo, 'skills', 'project-summary', ...
+                'templates', 'summary.md'));
+            spd = pick(scanProject(tc.Root), 'SpdCtl');
+            for key = {'file', 'source', 'fingerprint'}
+                text = strrep(text, ['{{' key{1} '}}'], spd.(key{1}));
+            end
+            mkdir(fileparts(tc.Out));
+            writeFile(tc.Out, text);
+            tc.verifyEqual(pick(scanProject(tc.Root), 'SpdCtl').state, ...
+                'UNCHANGED');
+        end
     end
 
     methods
-        function writeSummaries(tc)
+        function writeSummary(tc)
             s = scanProject(tc.Root);
-            links = '';
-            for k = 1:numel(s.models)
-                m = s.models{k};
-                ports = strjoin(strcat('`', [m.inports, m.outports, m.names], '`'), ' ');
-                file = fullfile(tc.Out, m.summary);
-                if ~isfolder(fileparts(file))
-                    mkdir(fileparts(file));
-                end
-                writeFile(file, sprintf(['---\nmodel: %s\nfile: %s\n' ...
-                    'source: %s\nfingerprint: %s\n---\n\nSee `%s:1`. %s\n'], ...
-                    m.name, m.file, m.source, m.fingerprint, m.name, ports));
-                links = sprintf('%s- [%s](%s)\n', links, m.name, m.summary);
-            end
-            writeFile(fullfile(tc.Out, 'README.md'), links);
+            parts = cellfun(@entryText, s.models, 'UniformOutput', false);
+            mkdir(fileparts(tc.Out));
+            writeFile(tc.Out, ['# Sample' newline parts{:}]);
         end
 
-        function editSummary(tc, name, old, new)
-            file = fullfile(tc.Out, name);
-            text = fileread(file);
+        function editSummary(tc, old, new)
+            text = fileread(tc.Out);
             tc.assertSubstring(text, old);
-            writeFile(file, strrep(text, old, new));
+            writeFile(tc.Out, strrep(text, old, new));
         end
 
         function changeLibrary(tc)
@@ -183,6 +198,12 @@ function writeFile(file, text)
     fid = fopen(file, 'w', 'n', 'UTF-8');
     fprintf(fid, '%s', text);
     fclose(fid);
+end
+
+function text = entryText(m)
+    text = sprintf(['\n### %s\n<!-- model file="%s" source="%s" ' ...
+        'fingerprint="%s" -->\n\nSee `%s:1`.\n'], ...
+        m.name, m.file, m.source, m.fingerprint, m.name);
 end
 
 function names = modelNames(s)

@@ -2,23 +2,19 @@ function scan = scanProject(root, opts)
 %SCANPROJECT List the Simulink models of a project and what needs a summary.
 %   SCAN = SCANPROJECT(ROOT) scans the folder ROOT for .slx and .mdl files.
 %   SCAN = SCANPROJECT(ROOT, OPTS) accepts a struct with the fields:
-%     SummaryFolder  folder with the summaries    default ROOT/docs/model-summary
+%     SummaryFile    the summary, one Markdown file
+%                                              default ROOT/docs/model-summary.md
 %     OutputFile     JSON file to write ('' = do not write)       default ''
 %     Exclude        cell array of folder names to skip           default {}
-%     NamePattern    regular expression for the names every summary has to
-%                    explain                       default '\w+_(C|MP)'
-%
-%   models{k}.names lists what matches NamePattern in the model file. It also
-%   finds names in block parameters that the model_read MCP tool leaves out.
 %
 %   Only file metadata is read: no model is loaded, changed or saved.
 %   SCAN.models is ordered so that a model comes after everything it uses.
 %
 %   models{k}.state:
-%     NEW                 there is no summary yet
-%     CHANGED             the model file changed after its summary was written
+%     NEW                 the summary has no entry for it yet
+%     CHANGED             the model file changed after its entry was written
 %     DEPENDENCY_CHANGED  only something the model uses has changed
-%     UNCHANGED           the summary is up to date
+%     UNCHANGED           the entry is up to date
 %     UNREADABLE          the file is not a readable model
 %   SCAN.status is 'PARTIAL' when a file is unreadable, else 'OK'.
 %
@@ -32,12 +28,11 @@ function scan = scanProject(root, opts)
     end
     root = absoluteFolder(char(root));
     opts = applyDefaults(opts, struct( ...
-        'SummaryFolder', fullfile(root, 'docs', 'model-summary'), ...
-        'OutputFile', '', 'Exclude', {{}}, 'NamePattern', '\w+_(C|MP)'));
+        'SummaryFile', fullfile(root, 'docs', 'model-summary.md'), ...
+        'OutputFile', '', 'Exclude', {{}}));
 
     files = listModelFiles(root, cellstr(opts.Exclude));
-    models = cellfun(@(f) readModel(root, f, opts.NamePattern), files, ...
-        'UniformOutput', false);
+    models = cellfun(@(f) readModel(root, f), files, 'UniformOutput', false);
     names = cellfun(@(m) m.name, models, 'UniformOutput', false);
 
     for k = 1:numel(models)
@@ -47,17 +42,16 @@ function scan = scanProject(root, opts)
     end
     [models, order] = addFingerprints(models, names);
     models = addUsedBy(models(order));
-    for k = 1:numel(models)
-        models{k} = addState(models{k}, char(opts.SummaryFolder));
-    end
+    entries = readEntries(char(opts.SummaryFile));
+    models = cellfun(@(m) addState(m, entries), models, 'UniformOutput', false);
 
     states = cellfun(@(m) m.state, models, 'UniformOutput', false);
     scan = struct( ...
-        'schemaVersion', 1, ...
+        'schemaVersion', 2, ...
         'status', 'OK', ...
         'root', slashes(root), ...
         'projectFiles', {listProjectFiles(root)}, ...
-        'summaryFolder', slashes(char(opts.SummaryFolder)), ...
+        'summaryFile', slashes(char(opts.SummaryFile)), ...
         'models', {models});
     if any(strcmp(states, 'UNREADABLE'))
         scan.status = 'PARTIAL';
@@ -92,7 +86,7 @@ function files = listProjectFiles(root)
     files = {found.name};
 end
 
-function m = readModel(root, file, namePattern)
+function m = readModel(root, file)
     [~, name] = fileparts(file);
     m = struct( ...
         'name', name, ...
@@ -102,7 +96,6 @@ function m = readModel(root, file, namePattern)
         'release', '', ...
         'inports', {{}}, ...
         'outports', {{}}, ...
-        'names', {{}}, ...
         'uses', {{}}, ...
         'usesKnown', true, ...
         'usedBy', {{}}, ...
@@ -110,7 +103,6 @@ function m = readModel(root, file, namePattern)
         'source', hashBytes(readBytes(file)), ...
         'fingerprint', '', ...
         'duplicateName', false, ...
-        'summary', '', ...
         'state', '', ...
         'error', '');
     try
@@ -122,10 +114,8 @@ function m = readModel(root, file, namePattern)
         end
         m.description = info.Description;
         m.release = info.ReleaseName;
-        texts = readModelText(file);
-        m.names = findNames(texts, namePattern);
         if info.IsLibrary  % MDLInfo has no interface and no links for these
-            [m.uses, m.usesKnown] = readLibraryUses(file, name, texts);
+            [m.uses, m.usesKnown] = readLibraryUses(file, name);
             return
         end
         m.inports = {info.Interface.Inports.Name};
@@ -153,21 +143,13 @@ function uses = readUses(refs, owner)
     end
 end
 
-function names = findNames(texts, pattern)
-    names = cell(1, 0);
-    for k = 1:numel(texts)
-        hits = regexp(texts{k}, ['(?<![\w.])(?:' pattern ')(?!\w)'], 'match');
-        names = [names, reshape(hits, 1, [])]; %#ok<AGROW>
-    end
-    names = unique(names);
-end
-
-function [uses, known] = readLibraryUses(file, owner, texts)
+function [uses, known] = readLibraryUses(file, owner)
     uses = cell(1, 0);
     known = endsWith(file, '.slx', 'IgnoreCase', true);
     if ~known
         return
     end
+    texts = readModelText(file);
     types = struct('SourceBlock', 'library', 'ModelNameDialog', 'model', ...
                    'ReferencedSubsystem', 'subsystem');
     for k = 1:numel(texts)
@@ -282,21 +264,17 @@ function models = addUsedBy(models)
     end
 end
 
-function m = addState(m, summaryFolder)
-    m.summary = [m.file '.md'];
+function m = addState(m, entries)
     if isempty(m.kind)
         m.state = 'UNREADABLE';
         return
     end
-    file = fullfile(summaryFolder, m.summary);
-    if ~isfile(file)
+    entry = entries(strcmp({entries.file}, m.file));
+    if isempty(entry)
         m.state = 'NEW';
-        return
-    end
-    front = readFrontMatter(file);
-    if ~strcmp(front.source, m.source)
+    elseif ~strcmp(entry(1).source, m.source)
         m.state = 'CHANGED';
-    elseif ~strcmp(front.fingerprint, m.fingerprint)
+    elseif ~strcmp(entry(1).fingerprint, m.fingerprint)
         m.state = 'DEPENDENCY_CHANGED';
     else
         m.state = 'UNCHANGED';
