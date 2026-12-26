@@ -5,7 +5,7 @@ Agent skills for Simulink and Classic AUTOSAR work. Each folder in `skills/` is 
 | Skill | Purpose |
 |---|---|
 | [model-inspect](skills/model-inspect/SKILL.md) | Read-only model report |
-| [project-summary](skills/project-summary/SKILL.md) | Read a whole project over MCP and write what each model does, with block citations. Later runs only redo what changed |
+| [project-summary](skills/project-summary/SKILL.md) | Read a whole project over MCP and write one short summary file with the function of each model. Later runs only redo what changed |
 | [autosar-mapping](skills/autosar-mapping/SKILL.md) | Preview and apply an AUTOSAR mapping specification: ports, runnables, IRVs, calibration, measurement, data stores, function calls, code settings. `init` reads the model, asks for the conventions and writes the specification |
 
 ## Install
